@@ -1,7 +1,7 @@
 // Offline support: the whole app is cached on first visit and served from the
 // cache from then on, so the intercom works with no internet. Bump VERSION whenever
 // app files change so devices pick up the update.
-const VERSION = 'intercom-v0.1.0';
+const VERSION = 'intercom-v0.2.0';
 const FILES = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const FILES = [
   './js/roles.js',
   './js/sound.js',
   './js/pairing.js',
+  './js/signal.js',
   './js/phone.js',
   './js/hub.js',
   './vendor/qrcode.js',
@@ -42,6 +43,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Messages to and from the hub server are never cached.
+  if (url.pathname.includes('/signal/')) return;
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);
     if (req.mode === 'navigate') {

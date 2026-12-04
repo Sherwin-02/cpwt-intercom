@@ -2,7 +2,7 @@
 // (#role=) always opens the phone; otherwise the last choice is remembered.
 import { load, save, $ } from './ui.js';
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 

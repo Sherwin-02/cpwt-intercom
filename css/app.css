@@ -261,6 +261,23 @@ body.night { background: #000; }
 .log-tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-weight: 700; margin-right: 6px; }
 .log-acks { color: var(--ok); margin-top: 4px; }
 
+/* Desk QR codes (printable) */
+.desk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.desk-card { background: #fff; color: #2A0810; border-radius: var(--radius); border-top: 12px solid var(--role); padding: 14px; text-align: center; break-inside: avoid; }
+.desk-role { font-size: 1.4rem; font-weight: 800; }
+.desk-card .qr-box { width: 100%; padding: 0; margin: 6px 0; }
+.desk-how { font-weight: 600; }
+.desk-url { font-size: 0.75rem; color: #555; overflow-wrap: anywhere; }
+@media print {
+  body { background: #fff; }
+  .hub, .phone, .chooser { display: none !important; }
+  .sheet { position: static; background: none; display: block; }
+  .sheet-card { border: 0; max-height: none; overflow: visible; background: #fff; color: #000; width: 100%; }
+  .sheet-head, .sheet-card .btn-row, .sheet-card > .sheet-body > div > p { display: none; }
+  .desk-grid { grid-template-columns: repeat(2, 1fr); }
+  .desk-card { border: 1px solid #ccc; border-top: 12px solid var(--role); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
 @media (max-width: 760px) {
   .hub-body { grid-template-columns: 1fr; }
   .pair-cols { grid-template-columns: 1fr; }
