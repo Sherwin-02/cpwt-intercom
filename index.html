@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Intercom">
+  <meta name="theme-color" content="#3A0B16">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <title>CPWT Crew Intercom</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <!-- Pick a mode -->
+  <section id="chooser" class="chooser" hidden>
+    <img id="logo" class="logo big" src="assets/logo.svg" alt="Citipointe Church">
+    <h1>CPWT Crew Intercom</h1>
+    <p id="chooseMsg" class="muted">Which is this device?</p>
+    <button id="choosePhone" class="btn primary huge" type="button">Crew phone</button>
+    <button id="chooseHub" class="btn huge" type="button">Hub (church PC)</button>
+    <p class="muted small">Works on the church wifi with no internet. <span id="version"></span></p>
+  </section>
+
+  <!-- Phone -->
+  <div id="phone" class="phone" hidden>
+    <section id="profileScreen" class="phone-screen setup" hidden>
+      <h1>Who are you?</h1>
+      <label class="set-label" for="nameIn">Your name</label>
+      <input id="nameIn" class="text-in" type="text" maxlength="40" autocomplete="given-name" placeholder="Name">
+      <div class="set-label">Your role</div>
+      <div id="rolePick" class="role-pick"></div>
+      <div id="profileMsg" class="note" role="status"></div>
+      <button id="profileGo" class="btn primary huge" type="button">Next</button>
+    </section>
+
+    <section id="startScreen" class="phone-screen setup" hidden>
+      <h1 id="startWho"></h1>
+      <p>Put one earbud in. Tapping Start turns on the microphone and plays a short test tone.</p>
+      <button id="startGo" class="btn primary huge" type="button">Tap to start</button>
+      <div id="startMsg" class="note" role="status"></div>
+    </section>
+
+    <section id="joinScreen" class="phone-screen setup" hidden>
+      <h1>Join the hub</h1>
+      <div id="joinStart">
+        <p>On the hub computer, tap <b>Add a phone</b>. Then scan its code.</p>
+        <button id="joinScanBtn" class="btn primary huge" type="button">Scan hub code</button>
+        <button id="joinPasteBtn" class="btn" type="button">Paste a hub link instead</button>
+      </div>
+      <div id="joinPasteBox" hidden>
+        <textarea id="joinPasteIn" class="pair-paste" rows="3" placeholder="Paste the hub link (it contains #pair=)" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <button id="joinPasteGo" class="btn primary" type="button">Join</button>
+      </div>
+      <div id="joinScan" hidden>
+        <video id="joinVideo" class="scan-video rear" playsinline muted autoplay></video>
+        <button id="joinScanCancel" class="btn" type="button">Cancel</button>
+      </div>
+      <div id="joinAnswer" hidden>
+        <div id="joinQr" class="qr-box"></div>
+        <button id="joinSend" class="btn" type="button">Send code instead</button>
+      </div>
+      <div id="joinNote" class="note" role="status"></div>
+    </section>
+
+    <section id="mainScreen" class="phone-screen main" hidden>
+      <div id="talkBar" class="talk-bar" aria-live="polite">Quiet</div>
+      <div class="status-row">
+        <div class="status-text">
+          <div id="meLine" class="me-line"></div>
+          <div id="connLine" class="conn-line" aria-live="polite"></div>
+        </div>
+        <span id="muteBadge" class="mute-badge" hidden>Muted</span>
+        <button id="joinBtn" class="btn small" type="button" hidden>Pair</button>
+        <button id="panelBtn" class="btn small" type="button">Who's on</button>
+        <button id="settingsBtn" class="btn small" type="button" aria-label="Settings">⚙︎</button>
+      </div>
+      <div id="chips" class="chips" role="group" aria-label="Talk to"></div>
+      <div id="calls" class="calls" role="group" aria-label="Quick calls"></div>
+      <div id="sentLine" class="sent-line" aria-live="polite"></div>
+      <button id="talkBtn" class="talk-btn" type="button">
+        <span id="talkLabel" class="talk-label">Hold to talk</span>
+        <span id="talkSub" class="talk-sub">to everyone</span>
+      </button>
+    </section>
+
+    <div id="incoming" class="incoming" role="alertdialog" aria-live="assertive" hidden>
+      <div id="incomingLabel" class="incoming-label"></div>
+      <div id="incomingFrom" class="incoming-from"></div>
+      <div id="incomingTo" class="incoming-to"></div>
+      <div class="incoming-ack">Tap to acknowledge</div>
+      <div id="incomingMore" class="incoming-more"></div>
+    </div>
+  </div>
+
+  <!-- Hub -->
+  <div id="hub" class="hub" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <img class="logo" src="assets/logo.svg" alt="Citipointe Church">
+        <div class="brand-text">
+          <span class="church">Citipointe Church</span>
+          <span class="app-name">Crew Intercom · Hub</span>
+        </div>
+      </div>
+      <div id="hubCount" class="hub-count" aria-live="polite"></div>
+      <div class="actions">
+        <button id="hubListen" class="btn ghost" type="button" aria-pressed="false">Listen here</button>
+        <button id="hubAdd" class="btn primary" type="button">Add a phone</button>
+      </div>
+    </header>
+    <div class="hub-warn">Keep this page open for the whole event. If it is closed or reloaded, every phone has to pair again.</div>
+    <div class="hub-body">
+      <main id="hubMembers" class="members" aria-label="Connected phones"></main>
+      <aside class="hub-log">
+        <h2>Quick calls</h2>
+        <div id="hubLog"></div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="sheet" class="sheet" hidden></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
