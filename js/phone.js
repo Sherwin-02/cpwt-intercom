@@ -4,6 +4,7 @@ import { createRemoteAnswer, remoteIdentity, standbyAnswer, reconnectToStandby, 
 import { ROLES, EVERYONE, CALLS, role as roleInfo, roleName, roleColor, call as callInfo, TARGET_TIMEOUT_MS } from './roles.js';
 import { audioContext, resumeAudio, voiceOut, setVoiceVolume, click, playTone, testTone } from './sound.js';
 import { $, el, openSheet, closeSheet, keepAwake, load, save } from './ui.js';
+import { hubServer, openSignal } from './signal.js';
 
 const PROFILE_KEY = 'cpwt.intercom.profile';
 const PAIRING_KEY = 'cpwt.intercom.pairing';
@@ -32,6 +33,11 @@ let incoming = []; // quick calls waiting for an acknowledgement
 let lastSent = null; // { id, kind, to, n, acks }
 let lastTouch = Date.now();
 let started = false;
+// Hub server mode (app opened from the church PC): phones join by themselves.
+let server = null;
+let signal = null;
+let hubOnline = false;
+let joinTimer = null;
 
 // ---------------------------------------------------------------- talk
 
@@ -164,13 +170,15 @@ function render() {
     const n = roster.filter((m) => m.state === 'open').length;
     text = `Connected · ${n} on`;
   } else if (lostSince && Date.now() - lostSince > WHATSAPP_AFTER_MS) { text = 'Hub lost. Switch to the WhatsApp call'; bad = true; }
+  else if (server && !hubOnline) { text = 'Waiting for the hub to start…'; bad = true; }
+  else if (server) { text = lostSince ? 'Hub lost, reconnecting…' : 'Joining the hub…'; bad = true; }
   else if (pairing && pairing.offer) { text = 'Hub lost, reconnecting…'; bad = true; }
   else { text = 'Not connected'; bad = true; }
   conn.textContent = text;
   conn.classList.toggle('bad', bad);
   $('#meLine').textContent = `${me.name} · ${roleName(me.role)}`;
   $('#meLine').style.color = roleColor(me.role);
-  $('#joinBtn').hidden = !!open || reconnecting && attempt <= 3;
+  $('#joinBtn').hidden = !!server || !!open || reconnecting && attempt <= 3;
 
   // Role chips
   for (const chip of document.querySelectorAll('#chips .chip')) {
@@ -253,7 +261,9 @@ function openSettings() {
     el('label', { class: 'set-label' }, 'Your role'), roleBox,
     saveBtn,
     el('hr'),
-    el('button', { class: 'btn', type: 'button', onclick: () => { closeSheet(); joinScreen(); } }, 'Pair with the hub again'),
+    server
+      ? el('button', { class: 'btn', type: 'button', onclick: () => { closeSheet(); rejoin(); } }, 'Rejoin the hub')
+      : el('button', { class: 'btn', type: 'button', onclick: () => { closeSheet(); joinScreen(); } }, 'Pair with the hub again'),
     el('p', { class: 'muted' }, 'If the intercom or the wifi fails, switch to the WhatsApp group call.')));
 }
 
@@ -293,7 +303,7 @@ function useLink(l) {
       lostSince = 0;
       clearTimeout(retryTimer);
       lastMsgAt = performance.now();
-      l.send({ t: 'hello', rid: identity && identity.id, reconnect: !!(identity && identity.cert), name: profile.name, role: profile.role });
+      l.send({ t: 'hello', rid: identity && identity.id, reconnect: !server && !!(identity && identity.cert), name: profile.name, role: profile.role });
       showMain();
     } else if (s === 'reconnecting') {
       if (!lostSince) lostSince = Date.now();
@@ -374,7 +384,53 @@ async function prepareStandby(l, offerSdp) {
   }
 }
 
+// ---------------------------------------------------------------- hub server
+
+// Ask the hub page (through the server) to link up with this phone.
+function requestJoin() {
+  clearTimeout(joinTimer);
+  if (!signal || !started || (link && link.state === 'open')) return;
+  if (hubOnline) signal.send('hub', { t: 'join', name: profile.name, role: profile.role });
+  // Try again if nothing has linked up in a few seconds.
+  joinTimer = setTimeout(requestJoin, hubOnline ? 6000 : 3000);
+}
+
+function rejoin() {
+  if (link) { const l = link; link = null; l.close(); }
+  lostSince = 0;
+  requestJoin();
+  render();
+}
+
+async function answerHub(offerText) {
+  if (link && link.state === 'open') return;
+  try {
+    const res = await createRemoteAnswer(offerText, identity);
+    useLink(res.link);
+    await signal.send('hub', { t: 'answer', answer: res.answerText });
+  } catch (err) {
+    console.warn('Could not answer the hub', err);
+  }
+}
+
+function startSignal() {
+  const id = (identity && identity.id) || 'p' + Math.random().toString(36).slice(2, 12);
+  signal = openSignal(id, {
+    onMessage: (from, msg) => {
+      if (from !== 'hub') return;
+      if (msg.t === 'offer') answerHub(msg.offer);
+    },
+    onEvent: (e) => {
+      if (e.t === 'hello') { hubOnline = !!e.hubOnline; requestJoin(); }
+      else if (e.t === 'hubOnline') { hubOnline = true; requestJoin(); }
+      else if (e.t === 'hubOffline') hubOnline = false;
+      render();
+    },
+  });
+}
+
 function forget(text) {
+  if (server) { rejoin(); return; }
   pairing = null;
   save(PAIRING_KEY, null);
   clearTimeout(retryTimer);
@@ -387,6 +443,16 @@ function forget(text) {
 // Reconnect to the hub's waiting standby. No codes to scan.
 async function reconnect() {
   clearTimeout(retryTimer);
+  if (server) {
+    // A link that has gone quiet is dead even if it still says open.
+    if (link && link.state === 'open' && performance.now() - lastMsgAt > 6000) { const l = link; link = null; l.close(); }
+    if (!lostSince) lostSince = Date.now();
+    reconnecting = true;
+    clearTimeout(joinTimer);
+    joinTimer = setTimeout(requestJoin, 800);
+    render();
+    return;
+  }
   if (!pairing || !pairing.offer || !identity || !identity.cert) {
     if (link) { const l = link; link = null; l.close(); }
     reconnecting = false;
@@ -529,7 +595,8 @@ async function pairWith(code) {
 
 function showMain() {
   show('mainScreen');
-  if (location.hash.startsWith(PAIR_PREFIX)) history.replaceState(null, '', location.pathname + location.search);
+  // The pairing code and desk role are used up now; a reload shouldn't ask again.
+  if (location.hash.startsWith(PAIR_PREFIX) || location.hash.includes('role=')) history.replaceState(null, '', location.pathname + location.search);
   render();
 }
 
@@ -583,7 +650,7 @@ export async function startPhone() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     // Back from a locked screen or another app: reconnect straight away.
-    if (pairing && pairing.offer && (!link || link.state !== 'open' || performance.now() - lastMsgAt > 2500)) { attempt = 0; reconnect(); }
+    if ((server || (pairing && pairing.offer)) && (!link || link.state !== 'open' || performance.now() - lastMsgAt > 2500)) { attempt = 0; reconnect(); }
     if (audioContext().state !== 'running') resumeAudio();
   });
   setInterval(() => {
@@ -596,7 +663,9 @@ export async function startPhone() {
   }, 1000);
 
   try { identity = await remoteIdentity(); } catch { identity = null; }
+  server = await hubServer();
   window.intercomPhone = {
+    get server() { return server; },
     get link() { return link; }, get roster() { return roster; }, get target() { return target; },
     get talking() { return talking; }, get pairing() { return pairing; }, get incoming() { return incoming; }, get lastSent() { return lastSent; },
     setTalking, setTarget, sendCall, ackIncoming, reconnect: () => { attempt = 0; return reconnect(); },
@@ -605,7 +674,8 @@ export async function startPhone() {
 
   const code = location.hash.startsWith(PAIR_PREFIX) ? location.hash.slice(PAIR_PREFIX.length) : null;
   const afterStart = () => {
-    if (code) { joinScreen(); pairWith(code); }
+    if (server) { showMain(); startSignal(); }
+    else if (code) { joinScreen(); pairWith(code); }
     else if (pairing && pairing.offer) { showMain(); reconnect(); }
     else joinScreen();
   };

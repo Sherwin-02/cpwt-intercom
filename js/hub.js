@@ -5,6 +5,7 @@ import { createHostOffer, createStandby, qrSvg, startScanner, PAIR_PREFIX, ANSWE
 import { ROLES, EVERYONE, roleName, roleColor, call as callInfo } from './roles.js';
 import { audioContext, resumeAudio } from './sound.js';
 import { $, el, openSheet, closeSheet, keepAwake, load, save } from './ui.js';
+import { hubServer, openSignal } from './signal.js';
 
 const GONE_AFTER_MS = 60000;
 
@@ -453,6 +454,78 @@ export async function openPairing() {
   }
 }
 
+// ---------------------------------------------------------------- hub server
+
+// When this page comes from the hub server on the church PC, phones ask to
+// join through it and nobody scans anything.
+let server = null;
+let signal = null;
+const joining = new Map(); // phone id -> pending offer
+
+async function onJoin(from) {
+  const old = joining.get(from);
+  if (old) old.link.close();
+  const m = members.get(from);
+  if (m && m.link && m.link.state === 'open') m.link.close(); // the phone says it lost us
+  const offer = await createHostOffer();
+  joining.set(from, offer);
+  watchLink(offer.link);
+  offer.link.addEventListener('state', (e) => {
+    if (e.detail !== 'connecting' && joining.get(from) === offer) joining.delete(from);
+  });
+  setTimeout(() => {
+    if (offer.link.state === 'connecting') offer.link.close();
+    if (joining.get(from) === offer) joining.delete(from);
+  }, 20000);
+  signal.send(from, { t: 'offer', offer: offer.offerText });
+}
+
+async function onAnswer(from, answer) {
+  const offer = joining.get(from);
+  if (!offer || typeof answer !== 'string' || !answer.startsWith(ANSWER_PREFIX)) return;
+  try { await offer.accept(answer.slice(ANSWER_PREFIX.length)); } catch (err) { console.warn('Join answer rejected', err); }
+}
+
+function deskUrl(roleId) {
+  const ip = server.ips[0] || location.hostname;
+  return `http://${ip}:${server.http}/${roleId ? '?role=' + roleId : ''}`;
+}
+
+async function openDeskCodes() {
+  const cards = [{ id: '', name: 'Any role', color: '#F2B78E' }, ...ROLES].map((r) => {
+    const box = el('div', { class: 'qr-box' });
+    qrSvg(deskUrl(r.id)).then((svg) => { box.innerHTML = svg; });
+    return el('div', { class: 'desk-card', style: { '--role': r.color } },
+      el('div', { class: 'desk-role' }, r.name),
+      box,
+      el('div', { class: 'desk-how' }, 'Crew Intercom: scan with the phone camera'),
+      el('div', { class: 'desk-url' }, deskUrl(r.id)));
+  });
+  openSheet('Desk QR codes', el('div', {},
+    el('p', {}, 'Print these and put one at each desk. Scanning one opens the phone setup page with that role picked. Phones that are already set up just open the Intercom app from their home screen.'),
+    el('div', { class: 'btn-row' }, el('button', { class: 'btn primary', type: 'button', onclick: () => window.print() }, 'Print')),
+    el('div', { class: 'desk-grid' }, cards),
+    server.ips.length > 1 ? el('p', { class: 'muted' }, `This PC has more than one network address (${server.ips.join(', ')}). The codes use the first one. If phones can't reach it, start the hub server with --ip=<the church wifi address>.`) : null));
+}
+
+async function startServerMode() {
+  server = await hubServer();
+  if (!server) return;
+  document.body.classList.add('server-mode');
+  $('.hub-warn').textContent = 'Phones join by themselves when they open the Intercom app. Keep this page and the hub server window open during the event.';
+  $('#hubAdd').textContent = 'Pair by QR';
+  $('#hubAdd').classList.remove('primary');
+  const desk = $('#hubDesk');
+  desk.hidden = false;
+  desk.addEventListener('click', openDeskCodes);
+  signal = openSignal('hub', {
+    onMessage: (from, msg) => {
+      if (msg.t === 'join') onJoin(from).catch((err) => console.warn('Join failed', err));
+      else if (msg.t === 'answer') onAnswer(from, msg.answer);
+    },
+  });
+}
+
 // ---------------------------------------------------------------- start
 
 export async function startHub() {
@@ -485,6 +558,7 @@ export async function startHub() {
 
   renderMembers();
   renderLog();
+  await startServerMode();
 }
 
 // Used by automated tests.
@@ -500,4 +574,5 @@ window.intercomHub = {
   },
   calls: () => [...calls.values()].map((c) => ({ id: c.id, kind: c.kind, to: c.to, from: c.from.name, acks: c.acks.map((a) => a.name) })),
   openPairing,
+  get server() { return server; },
 };
